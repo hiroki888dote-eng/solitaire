@@ -224,6 +224,9 @@ class Heap {
    W が大きいほど速く見つかるが、手数は多めになりやすい。
    場札が全部表向きで山札もなくなったら、あとは残りを組札へ運ぶだけなのでゴール。
 */
+// 1回の検索で覚えておく盤面の数の上限（これを超えたら、その配り方はあきらめて次へ）
+const MAX_SEEN = 150000;
+
 function search(start, W, deadline, bestSoFar) {
   const heap = new Heap();
   const seen = new Map();
@@ -235,6 +238,8 @@ function search(start, W, deadline, bestSoFar) {
     const node = heap.pop();
     const s = node.s;
     if (++count % 512 === 0 && Date.now() > deadline) return null; // 時間切れ
+    // 調べた盤面が多くなりすぎたら、あきらめる（スマホのメモリを使いすぎて落ちないように）
+    if (seen.size > MAX_SEEN) return null;
     if (s.T.length === 0 && sumDown(s) === 0) {
       // ゴール：残りのカードは1枚1手で組札へ
       const total = node.g + (52 - sumF(s));

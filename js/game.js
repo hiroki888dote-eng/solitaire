@@ -156,6 +156,7 @@ function newGame() {
 
 // 実際にカードを配る。data は solver.js から届いた配り方（なければ普通に混ぜる）
 function startDeal(data) {
+  drag = null; // 新しく配るので、つかんでいるカードは手放す
   readyDeal = null;
   dealing = false;
   dealingEl.hidden = true;
@@ -304,6 +305,7 @@ function afterMove() {
 // 「戻す」ボタン
 function undo() {
   if (autoRunning || state.won || history.length === 0) return;
+  drag = null; // 盤面が変わるので、つかんでいるカードは手放す（下の render で元の位置へ戻る）
   const prev = JSON.parse(history.pop());
   state = { ...prev, elapsed: state.elapsed }; // 時間は戻さない
   save();
@@ -430,6 +432,11 @@ function moveOneToFoundation() {
 function autoComplete() {
   if (!canAutoComplete()) return;
   autoRunning = true;
+  // 片付けの間はカードを動かせないので、つかんでいるカードがあれば手放して元の位置へ
+  if (drag) {
+    drag = null;
+    render();
+  }
   const step = () => {
     if (!state.won && moveOneToFoundation()) {
       setTimeout(step, 90); // 0.09秒ごとに1枚
@@ -735,6 +742,7 @@ board.addEventListener("pointerdown", (e) => {
   });
   drag = {
     loc,
+    id: card.id, // つかんだカードの番号（指を離すときに、同じカードか確かめるため）
     els,
     starts,
     x0: e.clientX,
@@ -769,6 +777,23 @@ window.addEventListener("pointerup", (e) => {
   const d = drag;
   drag = null;
 
+  // 指を置いてから離すまでの間に盤面が変わっていないか確かめる
+  // （別の指で「戻す」を押した、自動片付けが始まった、など）
+  // 変わっていたら、何もせずカードを元の位置に戻す。
+  // これがないと、同じ場所に入れ替わった別のカード（裏向きのカードなど）が動いてしまう
+  const now = findCard(d.id);
+  const same = now && now.pile === d.loc.pile && now.i === d.loc.i && now.idx === d.loc.idx;
+  const nowPile = now && getPile(now);
+  const stillOk =
+    same &&
+    nowPile[now.idx].up &&
+    nowPile.length - now.idx === d.els.length && // 上に重なっている枚数も同じ
+    !autoRunning && !dealing && !state.won;
+  if (!stillOk) {
+    render();
+    return;
+  }
+
   // 動かしていない → タップ。自動で置き場所を探す
   // ただし、めくった札（山札の左の札）は、タップすると左上の組札にだけ収納する
   // （場札の列に置きたいときはドラッグで動かす）
@@ -794,7 +819,7 @@ window.addEventListener("pointerup", (e) => {
   const cx = parseFloat(first.style.left) + L.cw / 2;
   const cy = parseFloat(first.style.top) + L.ch / 2;
   // 置ける場所を近い順に試す（一番近い場所に置けなくても、次に近い場所に置ければOK）
-  const targets = dropTargets(d.loc, cx, cy);
+  const targets = dropTargets(d.loc, cx, cy, d.starts[0]);
   if (!targets.some((t) => tryMove(d.loc, t))) render(); // どこにも置けなければ元の場所へ戻す
 });
 
@@ -809,7 +834,8 @@ window.addEventListener("pointercancel", () => {
 // ・ルール上置けない場所は最初から入れない
 // ・列は「一番上のカード」だけでなく、列全体のどこに重ねても反応する
 // ・横はカード約1枚分、縦はカード約1枚分まで離れていても反応する（指が少しずれてもOK）
-function dropTargets(loc, x, y) {
+// ・元の場所（start = つかんだときのカードの左上）がいちばん近ければ、どこにも置かない（＝元に戻す）
+function dropTargets(loc, x, y, start) {
   const src = getPile(loc);
   const card = src[loc.idx];
   const single = loc.idx === src.length - 1;
@@ -847,6 +873,17 @@ function dropTargets(loc, x, y) {
   }
 
   found.sort((a, b) => a.d - b.d); // 近い順
+
+  // 元の場所までの近さも測る。場札の列なら、列の一番上から、つかんだカードの位置までがはんい
+  if (start && found.length) {
+    const ox = start[0] + L.cw / 2;
+    const oy = start[1] + L.ch / 2;
+    const backD = loc.pile === "tableau"
+      ? distTo(ox, Math.min(L.tabY + L.ch / 2, oy), ox, oy)
+      : distTo(ox, oy, ox, oy);
+    // 元の場所の方が近い（同じ近さも含む）なら、置かずに元へ戻す
+    if (backD !== null && backD <= found[0].d) return [];
+  }
   return found.map((f) => f.t);
 }
 
