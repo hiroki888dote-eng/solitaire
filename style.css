@@ -252,7 +252,7 @@ button:active { background: rgba(255, 255, 255, .3); }
   font-size: 16px;
   font-weight: 600;
 }
-#win p { font-size: 16px; margin: 12px 0 18px; }
+#winText { font-size: 16px; margin: 12px 0 18px; }
 #win button { width: 100%; background: #24375a; }
 @keyframes pop {
   from { transform: scale(.7); opacity: 0; }

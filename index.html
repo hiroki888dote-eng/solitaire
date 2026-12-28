@@ -2,6 +2,11 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
+  <!-- セキュリティの設定：このアプリ自身のファイルだけを読み込んで動かす。
+       よその場所のプログラムや、ページに紛れ込んだ命令は、ブラウザが止めてくれる -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <!-- よそのサイトに「どこから来たか」を伝えない -->
+  <meta name="referrer" content="no-referrer">
   <!-- スマホの画面幅に合わせる・拡大縮小をさせない・iPhoneの切り欠きまで使う -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <!-- ホーム画面に追加したとき、アプリのように全画面で開くための設定 -->
@@ -44,7 +49,7 @@
   <div id="win" hidden>
     <div class="panel">
       <div class="big">🎉 クリア！</div>
-      <p id="winText"></p>
+      <div id="winText"></div>
       <button id="againBtn">もう一度あそぶ</button>
     </div>
   </div>

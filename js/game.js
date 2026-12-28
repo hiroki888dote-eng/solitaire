@@ -76,21 +76,31 @@ function formatTime(sec) {
 /* =========================================================
    新しいゲームを始める
    ========================================================= */
-// 52枚のカードを作って、よく混ぜる
-function createDeck() {
-  const deck = [];
-  for (let suit = 0; suit < 4; suit++) {
-    for (let rank = 1; rank <= 13; rank++) {
-      // id はカード1枚ごとの番号（0〜51）
-      deck.push({ id: suit * 13 + rank - 1, suit, rank, up: false });
-    }
-  }
-  // 「フィッシャー・イェーツ」という、かたよりなく混ぜる方法
-  for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [deck[i], deck[j]] = [deck[j], deck[i]];
-  }
-  return deck;
+// 予備の配り方。「解き方さがし係」が止まってしまったときに使う
+// どれも前もって解いて、必ずクリアできることを確かめてある
+// deck はカードの番号（0〜51）の並び、target は目安の手数
+const BACKUP_DEALS = [
+  { target: 129, deck: [16,26,49,24,4,48,47,36,45,28,1,31,38,23,2,17,41,12,5,22,42,11,29,44,43,15,0,46,19,35,25,20,37,8,34,33,10,14,13,50,39,6,40,18,27,9,3,32,7,51,21,30] },
+  { target: 110, deck: [24,13,6,42,17,44,2,7,33,27,5,51,45,10,36,23,38,47,29,21,9,34,4,49,12,32,1,8,11,48,30,41,0,28,40,31,15,20,50,43,22,35,14,46,39,18,19,26,16,25,3,37] },
+  { target: 106, deck: [39,2,51,45,49,28,9,25,33,34,47,21,43,44,24,22,41,32,8,7,23,0,13,12,10,20,46,29,26,37,48,14,27,36,30,15,11,18,16,3,31,35,38,42,19,40,50,6,5,4,1,17] },
+  { target: 124, deck: [22,50,46,35,30,1,11,3,44,51,8,28,43,23,7,4,21,13,32,29,31,10,45,47,33,12,14,38,41,37,16,34,15,48,26,49,40,25,42,6,0,20,2,27,39,9,36,18,24,17,19,5] },
+  { target: 114, deck: [14,12,51,6,24,34,9,47,30,40,21,42,16,38,11,23,13,26,4,37,32,36,22,0,2,39,33,28,25,31,43,7,20,19,35,8,29,45,17,50,41,15,44,5,48,18,27,46,49,10,3,1] },
+  { target: 136, deck: [33,10,19,37,7,0,13,26,43,49,18,1,32,36,17,27,24,39,6,8,15,46,3,47,35,25,23,5,14,16,31,2,45,12,28,22,30,20,29,11,48,51,40,38,4,34,44,21,41,9,42,50] },
+  { target: 114, deck: [47,13,41,14,7,9,46,5,27,20,31,19,32,25,23,26,29,39,15,40,4,0,10,42,33,48,21,11,17,38,12,1,3,16,8,18,28,43,24,6,44,50,36,45,22,49,37,34,30,35,51,2] },
+  { target: 107, deck: [49,29,23,35,32,15,26,7,17,39,37,33,50,21,2,30,3,40,47,51,5,43,41,20,34,4,11,12,19,0,44,14,28,46,36,8,45,16,31,9,1,42,38,22,25,6,18,24,27,10,13,48] },
+];
+
+// 予備の配り方を1つ選ぶ
+// 毎回同じに見えないように、マークを入れかえる（♠と♣、♥と♦、赤と黒）
+// 色の組み合わせは変わらないので、解き方も目安の手数もそのまま使える
+function backupDeal() {
+  const pick = (n) => Math.floor(Math.random() * n);
+  const { target, deck } = BACKUP_DEALS[pick(BACKUP_DEALS.length)];
+  let suits = [0, 1, 2, 3]; // ♠♥♦♣ を、それぞれどのマークに変えるか
+  if (pick(2)) suits = [suits[3], suits[1], suits[2], suits[0]]; // ♠と♣を入れかえ
+  if (pick(2)) suits = [suits[0], suits[2], suits[1], suits[3]]; // ♥と♦を入れかえ
+  if (pick(2)) suits = suits.map((n) => [1, 0, 3, 2][n]); // 赤と黒を入れかえ
+  return { target, deck: deck.map((id) => suits[Math.floor(id / 13)] * 13 + (id % 13)) };
 }
 
 /* ---------- 解き方さがし係（solver.js）とのやりとり ----------
@@ -102,17 +112,21 @@ function startSolver() {
     solver = new Worker("js/solver.js");
     solver.onmessage = (e) => dealArrived(e.data);
     solver.onerror = () => {
+      // 止まってしまったら片付ける（次の「新しいゲーム」のときに作り直す）
+      if (solver) solver.terminate();
       solver = null;
       dealArrived(null);
     };
   } catch (err) {
-    solver = null; // 使えない環境なら、目安なしで遊ぶ
+    solver = null; // 使えない環境なら、予備の配り方で遊ぶ
   }
 }
 let readyDeal = null;   // 用意できた次の配り方
 let requesting = false; // 今さがしてもらっている途中か
 let onDealReady = null; // 配り方が届いたらすること
 let dealing = false;    // 配り方を待っている間は true（操作できない）
+let dealTimer = 0;      // 「10秒待っても届かない」を見張るタイマー
+let winTimer = 0;       // クリア画面を少しあとに出すタイマー
 
 function requestDeal() {
   if (!solver || requesting || readyDeal) return;
@@ -123,7 +137,8 @@ function requestDeal() {
 // 届いたときの処理（届かなかったときも、待っている人がいれば先へ進める）
 function dealArrived(data) {
   requesting = false;
-  readyDeal = data;
+  // 目安がない＝解けると確かめられていない配り方なので使わない
+  readyDeal = data && data.target ? data : null;
   if (onDealReady) {
     const next = onDealReady;
     onDealReady = null;
@@ -134,6 +149,10 @@ startSolver();
 
 // 新しいゲーム：用意してある配り方があればすぐ配る。なければ届くまで待つ
 function newGame() {
+  if (dealing) return; // もう配っている途中なら、連打しても何もしない
+  clearTimeout(winTimer); // 前のゲームのクリア画面が、あとから出てこないように
+  winEl.hidden = true;    // 「配っています…」がクリア画面の裏に隠れないように
+  if (!solver) startSolver(); // 前に止まっていたら作り直す
   if (readyDeal || !solver) {
     startDeal(readyDeal);
     return;
@@ -143,26 +162,25 @@ function newGame() {
   onDealReady = () => startDeal(readyDeal);
   requestDeal();
   // 10秒たっても届かないときは、さがし係が止まっている（iPhoneが裏の作業を止めた等）
-  // ので、作り直してもう一度頼む
-  setTimeout(() => {
-    if (!dealing || !onDealReady) return;
+  // ので、作り直しておき、今回は予備の配り方で始める
+  clearTimeout(dealTimer);
+  dealTimer = setTimeout(() => {
+    if (!dealing) return;
     if (solver) solver.terminate();
-    requesting = false;
     startSolver();
-    if (solver) requestDeal();
-    else dealArrived(null); // それでも使えなければ、目安なしで配る
+    dealArrived(null);
   }, 10000);
 }
 
-// 実際にカードを配る。data は solver.js から届いた配り方（なければ普通に混ぜる）
+// 実際にカードを配る。data は solver.js から届いた配り方（なければ予備の配り方を使う）
 function startDeal(data) {
   drag = null; // 新しく配るので、つかんでいるカードは手放す
+  clearTimeout(dealTimer); // もう配れるので、見張りは終わり
+  if (!data) data = backupDeal();
   readyDeal = null;
   dealing = false;
   dealingEl.hidden = true;
-  const deck = data
-    ? data.deck.map((id) => ({ id, suit: Math.floor(id / 13), rank: (id % 13) + 1, up: false }))
-    : createDeck();
+  const deck = data.deck.map((id) => ({ id, suit: Math.floor(id / 13), rank: (id % 13) + 1, up: false }));
   const tableau = [[], [], [], [], [], [], []];
   // 1列目に1枚、2列目に2枚 … 7列目に7枚、と配る
   for (let row = 0; row < 7; row++) {
@@ -183,7 +201,7 @@ function startDeal(data) {
     started: false,
     won: false,
     drawCount: 1, // 1枚めくりだけ
-    target: data ? data.target : null, // 手数の目安
+    target: data.target, // 手数の目安
   };
   history = [];
   winEl.hidden = true;
@@ -370,19 +388,30 @@ function checkWin() {
   if (state.foundations.every((f) => f.length === 13)) {
     state.won = true;
     save();
-    setTimeout(() => {
-      winText.innerHTML = scoreHTML();
+    winTimer = setTimeout(() => {
+      showScore();
       winEl.hidden = false;
     }, 400);
   }
 }
 
 // クリアしたときの採点：自分の手数と目安の差で星をつける
-function scoreHTML() {
-  const info = `あなた ${state.moves}手` +
-    (state.target ? `　／　目安 ${state.target}手` : "") +
-    `<br>タイム ${formatTime(state.elapsed)}`;
-  if (!state.target) return `<div class="sub">${info}</div>`;
+// 文字は textContent で入れる（保存データに変な命令が混ざっていても、ただの文字として表示される）
+function showScore() {
+  const line = (className, text) => {
+    const el = document.createElement("div");
+    el.className = className;
+    el.textContent = text;
+    return el;
+  };
+  const info = [
+    line("sub", `あなた ${state.moves}手` + (state.target ? `　／　目安 ${state.target}手` : "")),
+    line("sub", `タイム ${formatTime(state.elapsed)}`),
+  ];
+  if (!state.target) { // 目安がない古い保存データのとき
+    winText.replaceChildren(...info);
+    return;
+  }
 
   const diff = state.moves - state.target; // プラスなら目安より多い
   let stars, msg;
@@ -402,13 +431,14 @@ function scoreHTML() {
     stars = "☆☆☆";
     msg = `目安との差 +${diff}手　次はもっと少なく！`;
   }
-  return `<div class="stars">${stars}</div><div class="diff">${msg}</div><div class="sub">${info}</div>`;
+  winText.replaceChildren(line("stars", stars), line("diff", msg), ...info);
 }
 
 // 山札もめくった札もなくなり、場札が全部表向きになったら、あとは片付けるだけ
 function canAutoComplete() {
   return (
     !state.won &&
+    !dealing &&
     !autoRunning &&
     state.stock.length === 0 && // 山札が残っている間は、自分でめくって置く
     state.waste.length === 0 && // めくった札も、自分で場か組札に置き終わるまで待つ
@@ -487,7 +517,7 @@ function cardBody(rank, suit) {
   if (rank >= 11) return `<div class="face">${faceSVG(rank, suit)}</div>`; // 絵札
   // 2〜10：決まった位置にマークを並べる（下半分は逆さま）
   const pips = PIP_LAYOUT[rank]
-    .map(([x, y]) => `<span${y > 50 ? ' class="flip"' : ""} style="left:${x}%;top:${y}%">${s}</span>`)
+    .map(([x, y]) => `<span${y > 50 ? ' class="flip"' : ""} data-x="${x}" data-y="${y}">${s}</span>`)
     .join("");
   return `<div class="pips">${pips}</div>`;
 }
@@ -590,6 +620,11 @@ function buildElements() {
       el.innerHTML =
         `<span class="corner${rank === 10 ? " ten" : ""}">${RANKS[rank]}<i>${SUITS[suit]}</i></span>` +
         cardBody(rank, suit);
+      // 2〜10 のマークを、決めた位置に置く
+      el.querySelectorAll("[data-x]").forEach((pip) => {
+        pip.style.left = pip.dataset.x + "%";
+        pip.style.top = pip.dataset.y + "%";
+      });
       cardEls[id] = el;
     }
   }
@@ -690,6 +725,9 @@ function updateInfo() {
    指（マウス）の操作
    ========================================================= */
 board.addEventListener("pointerdown", (e) => {
+  // カードを運んでいる最中に、別の指が盤に触れても無視する（運んでいるカードを落とさないため）
+  // isPrimary … いちばん最初に触れた指なら true
+  if (drag && !e.isPrimary) return;
   // 前のドラッグが終わらないまま残っていたら（電話や通知で指を離した合図が来なかった等）、
   // 取り消してカードを元の位置に戻す。これがないと、ずっと操作できなくなってしまう
   if (drag) {
@@ -757,7 +795,7 @@ window.addEventListener("pointermove", (e) => {
   const dx = e.clientX - drag.x0;
   const dy = e.clientY - drag.y0;
   // 少し動いたら「ドラッグ」とみなす（ちょっとのブレはタップ扱い）
-  if (!drag.moved && Math.hypot(dx, dy) > 6) {
+  if (!drag.moved && Math.hypot(dx, dy) > 10) {
     drag.moved = true;
     drag.els.forEach((el, k) => {
       el.classList.add("dragging"); // 動きのアニメーションを止める
@@ -799,6 +837,8 @@ window.addEventListener("pointerup", (e) => {
   // （場札の列に置きたいときはドラッグで動かす）
   if (!d.moved) {
     if (d.loc.pile === "waste") storeToFoundation(d.loc);
+    // 左上に片付けたカードは、うっかり触っても動かさない（場に戻したいときはドラッグする）
+    else if (d.loc.pile === "foundation") shake([nowPile[now.idx]]);
     else autoMove(d.loc);
     return;
   }
@@ -824,8 +864,8 @@ window.addEventListener("pointerup", (e) => {
 });
 
 // 電話がかかってきた等で操作が中断されたとき
-window.addEventListener("pointercancel", () => {
-  if (!drag) return;
+window.addEventListener("pointercancel", (e) => {
+  if (!drag || e.pointerId !== drag.pointerId) return; // 関係ない指の分は無視する
   drag = null;
   render();
 });
@@ -878,11 +918,19 @@ function dropTargets(loc, x, y, start) {
   if (start && found.length) {
     const ox = start[0] + L.cw / 2;
     const oy = start[1] + L.ch / 2;
-    const backD = loc.pile === "tableau"
-      ? distTo(ox, Math.min(L.tabY + L.ch / 2, oy), ox, oy)
-      : distTo(ox, oy, ox, oy);
-    // 元の場所の方が近い（同じ近さも含む）なら、置かずに元へ戻す
-    if (backD !== null && backD <= found[0].d) return [];
+    const near = found[0];
+    if (loc.pile === "tableau" && near.t.pile === "tableau") {
+      // 列から列へ動かすとき：横の位置だけで比べる
+      // （縦も入れて比べると、短い列に置いたつもりのカードまで戻ってしまう）
+      const nearX = L.colX(near.t.i) + L.cw / 2;
+      if (Math.abs(x - ox) <= Math.abs(x - nearX)) return [];
+    } else {
+      const backD = loc.pile === "tableau"
+        ? distTo(ox, Math.min(L.tabY + L.ch / 2, oy), ox, oy)
+        : distTo(ox, oy, ox, oy);
+      // 元の場所の方が近い（同じ近さも含む）なら、置かずに元へ戻す
+      if (backD !== null && backD <= near.d) return [];
+    }
   }
   return found.map((f) => f.t);
 }
@@ -920,18 +968,44 @@ function save() {
   }
 }
 
+// 保存データが正しい形かどうかを確かめる
+// （こわれていたり、書きかえられていたりしたら false。そのまま使うと画面が出なくなる）
+function isValidState(s) {
+  const isCount = (n) => Number.isInteger(n) && n >= 0; // 0以上の整数か
+  if (!s || !isCount(s.moves) || !isCount(s.elapsed) || s.drawCount !== 1) return false;
+  if (s.target != null && !isCount(s.target)) return false; // 目安は数字か「なし」だけ
+  if (!Array.isArray(s.foundations) || s.foundations.length !== 4) return false;
+  if (!Array.isArray(s.tableau) || s.tableau.length !== 7) return false;
+  const piles = [s.stock, s.waste, ...s.foundations, ...s.tableau];
+  if (!piles.every(Array.isArray)) return false;
+  // 52枚が全部そろっていて、同じカードが2枚ないか
+  const cards = piles.flat();
+  return (
+    cards.length === 52 &&
+    new Set(cards.map((c) => c && c.id)).size === 52 &&
+    cards.every((c) =>
+      c && isCount(c.id) && c.id < 52 && typeof c.up === "boolean" &&
+      c.suit === Math.floor(c.id / 13) && c.rank === (c.id % 13) + 1)
+  );
+}
+
 function load() {
   try {
     const data = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (data && data.state && data.state.tableau && data.state.tableau.length === 7) {
-      state = data.state;
-      history = data.history || [];
-      return true;
+    if (!data || !isValidState(data.state)) return false; // 正しくなければ新しく始める
+    state = data.state;
+    // 「戻す」の記録も確かめる。1つでもおかしければ、記録だけ捨ててゲームは続ける
+    history = [];
+    try {
+      const h = data.history || [];
+      if (h.every((x) => isValidState({ ...JSON.parse(x), elapsed: 0 }))) history = h;
+    } catch (err) {
+      // 記録がこわれているときは、「戻す」なしで続ける
     }
+    return true;
   } catch (err) {
-    // 壊れたデータなら無視して新しく始める
+    return false; // こわれたデータなら無視して新しく始める
   }
-  return false;
 }
 
 /* =========================================================
@@ -950,7 +1024,7 @@ setInterval(() => {
    スタート！
    ========================================================= */
 buildElements();
-if (load() && !state.won && state.drawCount === 1) {
+if (load() && !state.won) {
   // 前回の続きから
   render();
   updateInfo();

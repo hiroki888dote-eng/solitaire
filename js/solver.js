@@ -20,7 +20,7 @@ const IS_RED = (c) => {
   return s === 1 || s === 2;
 };
 
-// 52枚をよく混ぜた並びを作る（ゲームの createDeck と同じ混ぜ方）
+// 52枚をよく混ぜた並びを作る（「フィッシャー・イェーツ」という、かたよりなく混ぜる方法）
 function shuffledDeck() {
   const deck = [];
   for (let i = 0; i < 52; i++) deck.push(i);
@@ -225,7 +225,7 @@ class Heap {
    場札が全部表向きで山札もなくなったら、あとは残りを組札へ運ぶだけなのでゴール。
 */
 // 1回の検索で覚えておく盤面の数の上限（これを超えたら、その配り方はあきらめて次へ）
-const MAX_SEEN = 150000;
+const MAX_SEEN = 60000;
 
 function search(start, W, deadline, bestSoFar) {
   const heap = new Heap();
